@@ -1,0 +1,9 @@
+/**
+ * "Full jitter" backoff: a uniform random delay in [0, min(maxDelay, base · 2^retry)).
+ * `retry` is 0 for the first retry. A provider's retry-after hint is a floor.
+ */
+export function backoffDelay(retry, opts, random, retryAfterMs = 0) {
+    const ceiling = Math.min(opts.maxDelayMs, opts.baseDelayMs * 2 ** retry);
+    const r = Math.min(Math.max(random(), 0), 1);
+    return Math.max(retryAfterMs, Math.floor(r * ceiling));
+}

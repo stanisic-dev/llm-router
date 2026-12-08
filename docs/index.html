@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-router — fallback, breakers and budgets, simulated</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="A browser simulator for llm-router: four fake model providers, outages, slow answers and rate limits you switch on, circuit breakers, daily budgets per caller and a live trace.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --accent: #0969da; --good: #1a7f37; --warn: #9a6700; --bad: #cf222e; --track: #e6eaef;
+  }
+  :root[data-theme="dark"] { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --soft: #151b23; --accent: #4493f8; --good: #3fb950; --warn: #d29922; --bad: #f85149; --track: #262c36; }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 0 0 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; }
+  h2 small { font-weight: 400; color: var(--muted); font-size: 13px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; max-width: 860px; }
+  a { color: var(--accent); }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
+  .bar label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  button, select { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
+  button { cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button svg { width: 16px; height: 16px; flex: none; }
+  .slider { flex: 1 1 200px; min-width: 180px; }
+  .slider input { width: 100%; accent-color: var(--accent); }
+  .slider b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 12px 14px; min-width: 0; }
+  .providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .prov { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 10px 12px; min-width: 0; }
+  .prov-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .prov-head strong { font-size: 15px; }
+  .prov-head .model { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .state { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); white-space: nowrap; }
+  .state svg { width: 14px; height: 14px; }
+  .state.closed { color: var(--good); }
+  .state.open { color: var(--bad); border-color: var(--bad); }
+  .state.half-open { color: var(--warn); border-color: var(--warn); }
+  .modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 8px 0; }
+  .modes button { height: 30px; padding: 0 4px; font-size: 12px; justify-content: center; gap: 4px; }
+  .modes button svg { width: 13px; height: 13px; }
+  .modes button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .modes button[data-mode="outage"][aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .modes button[data-mode="slow"][aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .modes button[data-mode="rate_limited"][aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .pstats span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pstats b { color: var(--fg); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; }
+  .scorebar { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--track); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .scorebar i { display: block; height: 100%; background: var(--accent); }
+  .tag { font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); }
+  .scroll-x { overflow-x: auto; }
+  .spend { display: flex; flex-direction: column; gap: 10px; }
+  .spend-row { font-size: 13px; }
+  .spend-row .lbl { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+  .spend-row .lbl span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+  .spend-row svg { width: 14px; height: 14px; color: var(--muted); }
+  .track { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; position: relative; margin-top: 3px; }
+  .track i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--good); transition: width .25s; }
+  .track i.res { background: var(--warn); opacity: .55; }
+  .track.hot i:not(.res) { background: var(--bad); }
+  ul.list { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 260px; overflow: auto; font-variant-numeric: tabular-nums; }
+  ul.list li { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  ul.list li .id { color: var(--muted); min-width: 34px; }
+  ul.list li .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul.list li .meta { color: var(--muted); white-space: nowrap; }
+  .ok { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  ul.trace { list-style: none; margin: 0; padding: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; height: 320px; overflow: auto; }
+  ul.trace li { padding: 1px 0; display: flex; gap: 8px; min-width: 0; }
+  ul.trace li .t { color: var(--muted); flex: none; }
+  ul.trace li .ev { flex: none; width: 64px; font-weight: 600; }
+  ul.trace li .msg { min-width: 0; overflow-wrap: anywhere; }
+  .ev.route, .ev.attempt { color: var(--accent); } .ev.success { color: var(--good); } .ev.failure { color: var(--bad); }
+  .ev.retry, .ev.fallback { color: var(--warn); } .ev.breaker { color: var(--bad); } .ev.budget, .ev.dedupe { color: var(--fg); }
+  #status { font-size: 13px; color: var(--muted); min-height: 20px; margin-bottom: 10px; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) {
+    main { padding: 22px 12px 40px; } h1 { font-size: 23px; }
+    .providers { grid-template-columns: 1fr; }
+    .bar button { flex: 1 1 auto; justify-content: center; }
+    .bar label:not(.slider) { flex: 1 1 140px; } .bar select { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .track i { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>llm-router</h1>
+  <p class="lead">Four fake model providers behind one call. Break them (outage, slow, rate limited), squeeze the budget, send traffic,
+  and watch the <a href="https://github.com/stanisic-dev/llm-router">router</a> retry, fall back, open circuit breakers and refuse calls it
+  cannot pay for. Everything runs in this tab with the real library; no request leaves your browser.</p>
+
+  <div class="bar">
+    <button id="send1" class="primary" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.7 1.6a.5.5 0 0 1 .55-.07l12 6a.5.5 0 0 1 0 .9l-12 6a.5.5 0 0 1-.7-.58L3.1 8 1.55 2.15a.5.5 0 0 1 .15-.55zM4 8.6l-1.1 4.1L12.9 8 2.9 3.3 4 7.4h5v1.2z"/></svg><span>Send 1</span></button>
+    <button id="send20" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 3h9v1.5H1zm0 4h9v1.5H1zm0 4h9v1.5H1zM12 3l3.5 5-3.5 5z"/></svg><span>Send 20</span></button>
+    <button id="dupe" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 1.5h7A1.5 1.5 0 0 1 13.5 3v8H12V3H5zM2.5 5A1.5 1.5 0 0 1 4 3.5h6A1.5 1.5 0 0 1 11.5 5v8A1.5 1.5 0 0 1 10 14.5H4A1.5 1.5 0 0 1 2.5 13zM4 5v8h6V5z"/></svg><span>3 × same key</span></button>
+    <label>Caller
+      <select id="caller"><option value="studio" selected>studio</option><option value="batch">batch</option></select>
+    </label>
+    <label>Policy
+      <select id="policy"><option value="balanced" selected>balanced</option><option value="cheapest">cheapest</option><option value="fastest">fastest</option><option value="best">best</option></select>
+    </label>
+    <label class="slider"><span>Daily cap per caller <b id="capv">$0.60</b></span>
+      <input id="cap" type="range" min="0" max="2" step="0.05" value="0.6" aria-label="Daily budget per caller in dollars">
+    </label>
+    <label class="slider"><span>Global daily cap <b id="gcapv">$1.00</b></span>
+      <input id="gcap" type="range" min="0" max="3" step="0.05" value="1" aria-label="Global daily budget in dollars">
+    </label>
+    <button id="tomorrow" type="button" title="Move the simulated clock to the next UTC midnight"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 1h1.5v1.5h5V1H12v1.5h1.5A1.5 1.5 0 0 1 15 4v9.5A1.5 1.5 0 0 1 13.5 15h-11A1.5 1.5 0 0 1 1 13.5V4a1.5 1.5 0 0 1 1.5-1.5H4zM2.5 6v7.5h11V6zm6 2.2 2.8 2.3-2.8 2.3V11.3H5V9.7h3.5z"/></svg><span>Next day</span></button>
+    <button id="reset" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 1-5.2 3.7l1.4.5A4 4 0 1 0 8 4v2L4.8 3.3 8 .5z"/></svg><span>Reset</span></button>
+    <button id="theme" type="button" aria-label="Toggle theme"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5v11a5.5 5.5 0 0 1 0-11z"/></svg><span>Theme</span></button>
+  </div>
+  <div id="status" role="status">Each request is ~2,000 input + 500 output tokens. Timeouts 1.5 s, one retry, breaker opens after 3 failures in 20 s and probes again after 8 s.</div>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel">
+        <h2>Providers <small>switch a mode to break one</small></h2>
+        <div class="providers" id="providers"></div>
+      </section>
+      <section class="panel">
+        <h2>Ranking for the next request <small id="rankpolicy">balanced</small></h2>
+        <div class="scroll-x"><table id="rank"></table></div>
+      </section>
+      <section class="panel">
+        <h2>Spend today <small id="day"></small></h2>
+        <div class="spend" id="spend"></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="panel">
+        <h2>Routing decisions <small id="counts"></small></h2>
+        <ul class="list" id="decisions"></ul>
+      </section>
+      <section class="panel">
+        <h2>Trace <small>every event the router emits</small></h2>
+        <ul class="trace" id="trace" aria-live="off"></ul>
+      </section>
+    </div>
+  </div>
+
+  <footer>The providers are <code>FakeProvider</code> adapters from the library: they sleep for their latency and return token counts, or fail the way you told them to.
+  Quality feedback is simulated per provider so the “best” policy has something to learn from. Prices are made up.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
