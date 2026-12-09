@@ -241,3 +241,5 @@ function render() {
 
 build();
 setInterval(render, 250);
+// a short warm-up so the decision list, trace and ranking show real routing on first load
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) for (let i = 0; i < 6; i++) setTimeout(() => send(), 400 + i * 350);

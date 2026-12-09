@@ -24,9 +24,19 @@ jobs:
       - run: npm run build
       - run: npm run check:docs
 
-  pages:
+  pages-build:
     if: github.ref == 'refs/heads/main'
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+
+  pages:
+    if: github.ref == 'refs/heads/main'
+    needs: pages-build
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -35,9 +45,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: docs
       - id: deploy
         uses: actions/deploy-pages@v4
