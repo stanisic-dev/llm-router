@@ -1,6 +1,25 @@
+<!-- llm-router · README styled per stanisic-dev README-STYLE.md -->
+<p align="center">
+  <a href="https://stanisic-dev.github.io/llm-router/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-light.png">
+      <img alt="llm-router — Route LLM calls by cost, quality and health" src="docs/media/banner-dark.png" width="100%">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/stanisic-dev/llm-router/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/stanisic-dev/llm-router/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square"></a>
+  <a href="https://github.com/stanisic-dev/llm-router/commits/main"><img alt="Version" src="https://img.shields.io/badge/version-0.1.0-ff8a3d?style=flat-square"></a>
+  <a href="https://github.com/stanisic-dev/llm-router"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white"></a>
+  <a href="https://stanisic-dev.github.io/llm-router/"><img alt="Live demo" src="https://img.shields.io/badge/demo-live-ff5a1f?style=flat-square&logo=googlechrome&logoColor=white"></a>
+</p>
+
 # llm-router
 
-[![CI](https://github.com/stanisic-dev/llm-router/actions/workflows/ci.yml/badge.svg)](https://github.com/stanisic-dev/llm-router/actions/workflows/ci.yml)
+**Route LLM calls by cost, quality and health**
 
 One call in front of several language-model providers. You describe each task as an ordered list of candidate models
 with their prices; the router picks one from measured cost, latency, quality and success rate, retries what is worth
@@ -9,7 +28,11 @@ for today, deduplicates repeated requests and tells you about every step through
 you write yourself. There is no SDK, no network code and no key handling inside, which is why every rule below is
 tested against fake providers on a fake clock.
 
-**Live demo:** https://stanisic-dev.github.io/llm-router/ — four fake providers you can break (outage, slow, rate
+<p align="center">
+  <a href="https://stanisic-dev.github.io/llm-router/"><img alt="Open the live demo" src="https://img.shields.io/badge/%E2%96%B6%20%20Live%20demo-stanisic--dev.github.io%2Fllm--router-ff5a1f?style=for-the-badge"></a>
+</p>
+
+Four fake providers you can break (outage, slow, rate
 limited), a budget slider, and a live trace of what the router decides. It runs the real library in your browser.
 
 ![demo](docs/demo.png)
@@ -134,6 +157,60 @@ Errors are typed and carry a `code`: `NoRouteError`, `BudgetExceededError` (scop
 For tests and simulations the package ships `ManualClock` (timers you advance by hand), `FakeProvider` (latency,
 outage, slow and rate-limited modes, `failNext`) and `seededRandom`. The demo is built from exactly those.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  RQ["route(req)"] --> ID["idempotency.ts"]
+  ID --> RK["rank candidates<br/>ewma.ts scores · warmup"]
+  RK --> BR{"breaker.ts<br/>open?"}
+  BR -- no --> BU{"budget.ts<br/>affordable?"}
+  BU -- yes --> CALL["call with timeout<br/>retry.ts full jitter"]
+  BR -- yes --> NEXT["next candidate"]
+  BU -- no --> NEXT
+  CALL -- error --> NEXT
+  CALL -- ok --> OUT["result + trace events"]
+```
+
+
+## Tech stack
+
+- TypeScript 5 (strict), no SDKs and no network code
+- Pluggable clock for deterministic tests
+- `node:test`
+- GitHub Actions, GitHub Pages simulation demo
+
+
+## Project structure
+
+```text
+package.json
+src/breaker.ts
+src/budget.ts
+src/clock.ts
+src/emitter.ts
+src/errors.ts
+src/ewma.ts
+src/idempotency.ts
+src/index.ts
+src/retry.ts
+src/router.ts
+src/simulate.ts
+test/parts.test.ts
+test/router.test.ts
+tools/check-docs.mjs
+docs/            the browser demo, served by GitHub Pages
+```
+
+
+## Testing
+
+44 `node:test` tests on a fake clock: ranking, warmup, circuit breakers, budgets, retries, idempotency and fallback order.
+
+```bash
+npm test
+```
+
 ## Limits
 
 - All state lives in memory, in one process. Spend, breakers and scores start from zero after a restart, and two
@@ -148,6 +225,17 @@ outage, slow and rate-limited modes, `failNext`) and `seededRandom`. The demo is
   too. That has matched how outages actually looked for me, but it is a choice.
 - Timeouts cover the whole call. Streaming responses need a timeout on the first token instead, which this does not do.
 
+## Contributing
+
+Issues and pull requests are welcome. Please keep changes small and run the tests before opening a PR; a bug report with a failing input is the most useful thing you can send me.
+
 ## License
 
 MIT
+
+---
+
+<p align="center">
+  <a href="https://github.com/stanisic-dev"><img alt="stanisic-dev" src="docs/media/banner-mark.svg" width="28" height="28"></a><br>
+  <sub>Part of the <a href="https://github.com/stanisic-dev"><b>stanisic-dev</b></a> portfolio · built by Stanišić in Belgrade · <a href="mailto:stanisic.dev@gmail.com">stanisic.dev@gmail.com</a></sub>
+</p>
