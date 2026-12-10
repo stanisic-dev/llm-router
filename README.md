@@ -172,14 +172,12 @@ flowchart LR
   CALL -- ok --> OUT["result + trace events"]
 ```
 
-
 ## Tech stack
 
 - TypeScript 5 (strict), no SDKs and no network code
 - Pluggable clock for deterministic tests
 - `node:test`
 - GitHub Actions, GitHub Pages simulation demo
-
 
 ## Project structure
 
@@ -201,7 +199,6 @@ test/router.test.ts
 tools/check-docs.mjs
 docs/            the browser demo, served by GitHub Pages
 ```
-
 
 ## Testing
 
